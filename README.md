@@ -1,6 +1,12 @@
 # emacs-image-nightmode
 
+[![CI](https://github.com/hwiorn/emacs-image-nightmode/actions/workflows/ci.yml/badge.svg)](https://github.com/hwiorn/emacs-image-nightmode/actions/workflows/ci.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Emacs 27.1+](https://img.shields.io/badge/Emacs-27.1%2B-7F5AB6.svg)](https://www.gnu.org/software/emacs/)
+
 Standalone automatic dark mode and eye-friendly color filters for images displayed in Emacs, powered by ImageMagick.
+
+![image-nightmode demo](assets/demo.gif)
 
 ## Features
 
