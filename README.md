@@ -1,6 +1,6 @@
-# emacs-imagex-nightmode
+# emacs-image-nightmode
 
-Automatic dark mode and eye-friendly color filters for images displayed in Emacs, powered by ImageMagick.
+Standalone automatic dark mode and eye-friendly color filters for images displayed in Emacs, powered by ImageMagick.
 
 ## Features
 
@@ -10,7 +10,7 @@ Automatic dark mode and eye-friendly color filters for images displayed in Emacs
 - **In-Memory SHA-256 Caching**: Avoids repeated ImageMagick invocations for identical images.
 - **Fine-Grained Gating**: Filter by major mode (`included`/`excluded`), image type (`svg` excluded by default to preserve crisp UI icons), file path regexps, minimum image size, or dark-theme-only mode.
 - **Interactive Image-at-Point Controls**: Apply any filter or restore the original image at point (supports both text-property and overlay images such as Org inline images).
-- **Standalone**: Works out of the box with Emacs 27.1+ and no external Emacs Lisp dependencies (optional `image+` compatibility).
+- **Zero External Elisp Dependencies**: Self-contained package built only on standard Emacs 27.1+ libraries (`image`, `cl-lib`, `nadvice`).
 
 ## Requirements
 
@@ -32,42 +32,42 @@ sudo apt install imagemagick
 In `packages.el`:
 
 ```elisp
-(package! imagex-nightmode
-  :recipe (:host github :repo "hwiorn/emacs-imagex-nightmode"))
+(package! image-nightmode
+  :recipe (:host github :repo "hwiorn/emacs-image-nightmode"))
 ```
 
 In `config.el`:
 
 ```elisp
-(use-package! imagex-nightmode
+(use-package! image-nightmode
   :config
-  (setq imagex-nightmode-image-color 'dark
-        imagex-nightmode-dark-level 30)
-  (imagex-nightmode-global-mode 1))
+  (setq image-nightmode-image-color 'dark
+        image-nightmode-dark-level 30)
+  (image-nightmode-global-mode 1))
 ```
 
 ### `use-package` + `straight.el`
 
 ```elisp
-(use-package imagex-nightmode
-  :straight (:host github :repo "hwiorn/emacs-imagex-nightmode")
+(use-package image-nightmode
+  :straight (:host github :repo "hwiorn/emacs-image-nightmode")
   :custom
-  (imagex-nightmode-image-color 'dark)
-  (imagex-nightmode-dark-level 30)
-  (imagex-nightmode-only-in-dark-theme t)
+  (image-nightmode-image-color 'dark)
+  (image-nightmode-dark-level 30)
+  (image-nightmode-only-in-dark-theme t)
   :config
-  (imagex-nightmode-global-mode 1))
+  (image-nightmode-global-mode 1))
 ```
 
 ### Emacs 30+ `use-package` with `:vc`
 
 ```elisp
-(use-package imagex-nightmode
-  :vc (:url "https://github.com/hwiorn/emacs-imagex-nightmode")
+(use-package image-nightmode
+  :vc (:url "https://github.com/hwiorn/emacs-image-nightmode")
   :custom
-  (imagex-nightmode-image-color 'dark)
+  (image-nightmode-image-color 'dark)
   :config
-  (imagex-nightmode-global-mode 1))
+  (image-nightmode-global-mode 1))
 ```
 
 ### Manual Installation
@@ -75,9 +75,9 @@ In `config.el`:
 Clone this repository and add it to your `load-path`:
 
 ```elisp
-(add-to-list 'load-path "/path/to/emacs-imagex-nightmode")
-(require 'imagex-nightmode)
-(imagex-nightmode-global-mode 1)
+(add-to-list 'load-path "/path/to/emacs-image-nightmode")
+(require 'image-nightmode)
+(image-nightmode-global-mode 1)
 ```
 
 ## Usage
@@ -86,68 +86,68 @@ Clone this repository and add it to your `load-path`:
 
 - Enable everywhere:
   ```elisp
-  (imagex-nightmode-global-mode 1)
+  (image-nightmode-global-mode 1)
   ```
 - Or enable only in specific buffers/modes (e.g., `org-mode` and `eww-mode`):
   ```elisp
-  (add-hook 'org-mode-hook #'imagex-nightmode-mode)
-  (add-hook 'eww-mode-hook #'imagex-nightmode-mode)
+  (add-hook 'org-mode-hook #'image-nightmode-mode)
+  (add-hook 'eww-mode-hook #'image-nightmode-mode)
   ```
 
 ### Color Filter Modes
 
-Set `imagex-nightmode-image-color` or switch interactively with `M-x imagex-nightmode-select-mode`:
+Set `image-nightmode-image-color` or switch interactively with `M-x image-nightmode-select-mode`:
 
 | Mode | Level Variable (Default) | Description |
 |---|---|---|
 | `original` | — | No filter (pass-through) |
-| `dark` | `imagex-nightmode-dark-level` (`30`) | Reduces brightness by `level`% while preserving natural colors |
-| `sepia` | `imagex-nightmode-sepia-level` (`80`) | Warm sepia tone (`-sepia-tone LEVEL%`) |
-| `gray` | `imagex-nightmode-gray-level` (`20`) | Grayscale with brightness dimming |
-| `nightvision` | `imagex-nightmode-nightvision-level` (`15`) | Hue-preserving dark inversion (great for white-background diagrams) |
-| `nightvision-gray` | `imagex-nightmode-nightvision-gray-level` (`15`) | Inverted grayscale for dark backgrounds |
-| `nightvision-red` | `imagex-nightmode-nightvision-red-level` (`0`) | Red-shifted astronomy/night-vision filter |
-| `inverted` | `imagex-nightmode-inverted-level` (`0`) | Direct RGB color inversion |
+| `dark` | `image-nightmode-dark-level` (`30`) | Reduces brightness by `level`% while preserving natural colors |
+| `sepia` | `image-nightmode-sepia-level` (`80`) | Warm sepia tone (`-sepia-tone LEVEL%`) |
+| `gray` | `image-nightmode-gray-level` (`20`) | Grayscale with brightness dimming |
+| `nightvision` | `image-nightmode-nightvision-level` (`15`) | Hue-preserving dark inversion (great for white-background diagrams) |
+| `nightvision-gray` | `image-nightmode-nightvision-gray-level` (`15`) | Inverted grayscale for dark backgrounds |
+| `nightvision-red` | `image-nightmode-nightvision-red-level` (`0`) | Red-shifted astronomy/night-vision filter |
+| `inverted` | `image-nightmode-inverted-level` (`0`) | Direct RGB color inversion |
 
 ### Interactive Commands
 
-When `imagex-nightmode-mode` is active (or via `M-x`), you can transform or restore the image at point:
+When `image-nightmode-mode` is active (or via `M-x`), you can transform or restore the image at point:
 
-| Command | Default Binding (`imagex-nightmode-mode`) | Action |
+| Command | Default Binding (`image-nightmode-mode`) | Action |
 |---|---|---|
-| `imagex-nightmode-dark-image` | `C-c n d` | Apply `dark` filter to image at point |
-| `imagex-nightmode-sepia-image` | `C-c n s` | Apply `sepia` filter to image at point |
-| `imagex-nightmode-gray-image` | `C-c n g` | Apply `gray` filter to image at point |
-| `imagex-nightmode-nightvision-image` | `C-c n n` | Apply `nightvision` filter to image at point |
-| `imagex-nightmode-nightvision-red-image` | `C-c n r` | Apply `nightvision-red` filter to image at point |
-| `imagex-nightmode-inverted-image` | `C-c n i` | Apply `inverted` filter to image at point |
-| `imagex-nightmode-restore-image` | `C-c n o` | Restore original image at point |
-| `imagex-nightmode-select-mode` | `C-c n m` | Select default filter mode interactively |
-| `imagex-nightmode-clear-cache` | — | Clear in-memory converted image cache |
+| `image-nightmode-dark-image` | `C-c n d` | Apply `dark` filter to image at point |
+| `image-nightmode-sepia-image` | `C-c n s` | Apply `sepia` filter to image at point |
+| `image-nightmode-gray-image` | `C-c n g` | Apply `gray` filter to image at point |
+| `image-nightmode-nightvision-image` | `C-c n n` | Apply `nightvision` filter to image at point |
+| `image-nightmode-nightvision-red-image` | `C-c n r` | Apply `nightvision-red` filter to image at point |
+| `image-nightmode-inverted-image` | `C-c n i` | Apply `inverted` filter to image at point |
+| `image-nightmode-restore-image` | `C-c n o` | Restore original image at point |
+| `image-nightmode-select-mode` | `C-c n m` | Select default filter mode interactively |
+| `image-nightmode-clear-cache` | — | Clear in-memory converted image cache |
 
-Prefix arguments (`C-u 50 M-x imagex-nightmode-dark-image`) override the filter intensity level for that command.
+Prefix arguments (`C-u 50 M-x image-nightmode-dark-image`) override the filter intensity level for that command.
 
 ## Configuration Options
 
 ```elisp
 ;; Only transform images when Emacs is using a dark theme
-(setq imagex-nightmode-only-in-dark-theme t)
+(setq image-nightmode-only-in-dark-theme t)
 
 ;; Skip tiny UI icons (explicit :width or :height smaller than 32px)
-(setq imagex-nightmode-min-image-size 32)
+(setq image-nightmode-min-image-size 32)
 
 ;; Skip built-in Emacs toolbar/UI icons by path regexp
-(setq imagex-nightmode-excluded-file-regexps '("etc/images/"))
+(setq image-nightmode-excluded-file-regexps '("etc/images/"))
 
 ;; Restrict automatic conversion to specific major modes (nil = all non-excluded modes)
-(setq imagex-nightmode-included-modes '(org-mode eww-mode image-mode elfeed-show-mode))
+(setq image-nightmode-included-modes '(org-mode eww-mode image-mode elfeed-show-mode))
 
 ;; Customize cache behavior
-(setq imagex-nightmode-enable-cache t
-      imagex-nightmode-cache-max-entries 256)
+(setq image-nightmode-enable-cache t
+      image-nightmode-cache-max-entries 256)
 
 ;; Override ImageMagick binary path if needed
-(setq imagex-nightmode-convert-command "/opt/homebrew/bin/magick")
+(setq image-nightmode-convert-command "/opt/homebrew/bin/magick")
 ```
 
 ## Development & Testing
