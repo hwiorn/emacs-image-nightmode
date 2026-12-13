@@ -378,7 +378,8 @@ Returns nil on failure."
                      (call-process-region
                       (point-min) (point-max)
                       cmd nil (list out-buf nil) nil
-                      in-spec "-colorspace" "Gray" "-format" "%[fx:mean]" "info:")))
+                      in-spec "-alpha" "off" "-colorspace" "Gray"
+                      "-format" "%[fx:mean]" "info:")))
                 (when (and (integerp exit-code) (zerop exit-code))
                   (let ((txt (with-current-buffer out-buf
                                (string-trim (buffer-string)))))

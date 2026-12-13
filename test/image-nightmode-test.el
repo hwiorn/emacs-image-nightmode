@@ -331,7 +331,21 @@
                    (dark-res (image-nightmode-transform-image dark-img 'smart-dark))
                    (dark-rgb (image-nightmode-test--sample-rgb dark-res)))
               (should (< (nth 0 dark-rgb) 40))
-              (should (eq (plist-get (cdr dark-res) :image-nightmode) 'smart-dark))))
+              (should (eq (plist-get (cdr dark-res) :image-nightmode) 'smart-dark)))
+            ;; Dark RGBA PNG with opaque alpha channel must still stay dark
+            (let ((rgba-tmp (make-temp-file "image-nm-dark-rgba-" nil ".png")))
+              (unwind-protect
+                  (progn
+                    (call-process image-nightmode-test--magick
+                                  nil nil nil
+                                  "-size" "16x16" "xc:rgba(25,25,25,1)"
+                                  (format "png32:%s" rgba-tmp))
+                    (let* ((rgba-img (create-image rgba-tmp 'png))
+                           (rgba-res (image-nightmode-transform-image rgba-img 'smart-dark))
+                           (rgba-rgb (image-nightmode-test--sample-rgb rgba-res)))
+                      (should (< (nth 0 rgba-rgb) 40))
+                      (should (eq (plist-get (cdr rgba-res) :image-nightmode) 'smart-dark))))
+                (when (file-exists-p rgba-tmp) (delete-file rgba-tmp)))))
         (when (file-exists-p bright-tmp) (delete-file bright-tmp))
         (when (file-exists-p dark-tmp) (delete-file dark-tmp))))))
 
