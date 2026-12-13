@@ -11,7 +11,8 @@ Standalone automatic dark mode and eye-friendly color filters for images display
 ## Features
 
 - **Automatic Dark Mode for All Emacs Images**: Hooks into `create-image` via modern `nadvice` so images in `org-mode`, `image-mode`, `eww`, `elfeed`, `gnus`, `markdown-mode`, `nov.el`, and other modes are transformed automatically.
-- **8 Built-in Color Filters**: `original`, `dark`, `sepia`, `gray`, `nightvision`, `nightvision-gray`, `nightvision-red`, and `inverted`.
+- **9 Built-in Color Filters**: `original`, `dark`, `smart-dark` (adaptive: darkens bright images while keeping dark images dark), `sepia`, `gray`, `nightvision`, `nightvision-gray`, `nightvision-red`, and `inverted`.
+- **Instant Toggle & Bulk Apply**: Toggle a single image at point, toggle or refresh all images in the current buffer, or apply/toggle across every open Emacs buffer.
 - **Layout & Property Preservation**: Keeps `:width`, `:height`, `:max-width`, `:max-height`, `:scale`, `:ascent`, `:margin`, `:transform-smoothing`, and related display properties intact.
 - **In-Memory SHA-256 Caching**: Avoids repeated ImageMagick invocations for identical images.
 - **Fine-Grained Gating**: Filter by major mode (`included`/`excluded`), image type (`svg` excluded by default to preserve crisp UI icons), file path regexps, minimum image size, or dark-theme-only mode.
@@ -108,6 +109,7 @@ Set `image-nightmode-image-color` or switch interactively with `M-x image-nightm
 |---|---|---|
 | `original` | — | No filter (pass-through) |
 | `dark` | `image-nightmode-dark-level` (`30`) | Reduces brightness by `level`% while preserving natural colors |
+| `smart-dark` | `image-nightmode-smart-dark-level` (`15`) | Adaptive: measures mean luminance (`image-nightmode-smart-dark-threshold`, default `0.55`) — darkens bright images with hue-preserving inversion while leaving already-dark images dark |
 | `sepia` | `image-nightmode-sepia-level` (`80`) | Warm sepia tone (`-sepia-tone LEVEL%`) |
 | `gray` | `image-nightmode-gray-level` (`20`) | Grayscale with brightness dimming |
 | `nightvision` | `image-nightmode-nightvision-level` (`15`) | Hue-preserving dark inversion (great for white-background diagrams) |
@@ -121,14 +123,21 @@ When `image-nightmode-mode` is active (or via `M-x`), you can transform or resto
 
 | Command | Default Binding (`image-nightmode-mode`) | Action |
 |---|---|---|
+| `image-nightmode-toggle-image` | `C-c n t` | Toggle night mode on the image at point |
+| `image-nightmode-toggle-buffer-images` | `C-c n T` | Toggle night mode on all images in the current buffer |
+| `image-nightmode-apply-buffer-images` | `C-c n A` | Apply active filter to all images in the current buffer |
+| `image-nightmode-restore-buffer-images` | `C-c n O` | Restore all images in the current buffer to original |
+| `image-nightmode-apply-all-buffers` | `C-c n G` | Apply active filter to all images across all live buffers |
+| `image-nightmode-toggle-all-buffers` | — | Toggle night mode on all images across all live buffers |
 | `image-nightmode-dark-image` | `C-c n d` | Apply `dark` filter to image at point |
+| `image-nightmode-smart-dark-image` | `C-c n a` | Apply `smart-dark` filter to image at point |
 | `image-nightmode-sepia-image` | `C-c n s` | Apply `sepia` filter to image at point |
 | `image-nightmode-gray-image` | `C-c n g` | Apply `gray` filter to image at point |
 | `image-nightmode-nightvision-image` | `C-c n n` | Apply `nightvision` filter to image at point |
 | `image-nightmode-nightvision-red-image` | `C-c n r` | Apply `nightvision-red` filter to image at point |
 | `image-nightmode-inverted-image` | `C-c n i` | Apply `inverted` filter to image at point |
 | `image-nightmode-restore-image` | `C-c n o` | Restore original image at point |
-| `image-nightmode-select-mode` | `C-c n m` | Select default filter mode interactively |
+| `image-nightmode-select-mode` | `C-c n m` | Select default filter mode (auto-refreshes displayed images) |
 | `image-nightmode-clear-cache` | — | Clear in-memory converted image cache |
 
 Prefix arguments (`C-u 50 M-x image-nightmode-dark-image`) override the filter intensity level for that command.
@@ -136,6 +145,13 @@ Prefix arguments (`C-u 50 M-x image-nightmode-dark-image`) override the filter i
 ## Configuration Options
 
 ```elisp
+;; Use adaptive smart-dark mode (darkens bright images, keeps dark images dark)
+(setq image-nightmode-image-color 'smart-dark
+      image-nightmode-smart-dark-threshold 0.55)
+
+;; Automatically refresh displayed images when switching modes interactively
+(setq image-nightmode-auto-refresh-on-select t)
+
 ;; Only transform images when Emacs is using a dark theme
 (setq image-nightmode-only-in-dark-theme t)
 

@@ -69,6 +69,7 @@ falling back to `convert' (ImageMagick 6)."
   :type '(choice
           (const :tag "Original (no filter)" original)
           (const :tag "Dark (reduced brightness)" dark)
+          (const :tag "Smart Dark (darken bright images, keep dark images dark)" smart-dark)
           (const :tag "Sepia (warm tone)" sepia)
           (const :tag "Gray (grayscale)" gray)
           (const :tag "Night Vision (hue-preserving dark invert)" nightvision)
@@ -81,6 +82,23 @@ falling back to `convert' (ImageMagick 6)."
   "Brightness reduction percentage (0-90) for `dark' mode.
 Higher values make the image darker."
   :type 'integer
+  :group 'image-nightmode)
+
+(defcustom image-nightmode-smart-dark-level 15
+  "Brightness reduction percentage (0-90) for bright images in `smart-dark' mode."
+  :type 'integer
+  :group 'image-nightmode)
+
+(defcustom image-nightmode-smart-dark-threshold 0.55
+  "Mean luminance threshold (0.0-1.0) for `smart-dark' mode.
+Images with mean grayscale luminance at or above this threshold are darkened
+using hue-preserving inversion; darker images stay dark untouched."
+  :type 'float
+  :group 'image-nightmode)
+
+(defcustom image-nightmode-auto-refresh-on-select t
+  "When non-nil, `image-nightmode-select-mode' refreshes displayed images."
+  :type 'boolean
   :group 'image-nightmode)
 
 (defcustom image-nightmode-sepia-level 80
@@ -176,7 +194,7 @@ When nil, no size threshold is applied."
   "Image specification properties preserved across ImageMagick conversion.")
 
 (defconst image-nightmode--mode-choices
-  '(original dark sepia gray nightvision nightvision-gray nightvision-red inverted)
+  '(original dark smart-dark sepia gray nightvision nightvision-gray nightvision-red inverted)
   "Valid filter mode symbols.")
 
 ;;;###autoload
@@ -204,6 +222,7 @@ When nil, no size threshold is applied."
   "Return the default configured level for filter MODE."
   (pcase mode
     ('dark image-nightmode-dark-level)
+    ('smart-dark image-nightmode-smart-dark-level)
     ('sepia image-nightmode-sepia-level)
     ('gray image-nightmode-gray-level)
     ('nightvision image-nightmode-nightvision-level)
@@ -344,6 +363,30 @@ Returns nil on failure."
           (when (file-exists-p err-file)
             (delete-file err-file)))))))
 
+(defun image-nightmode--mean-luminance (raw-bytes format)
+  "Return mean grayscale luminance in [0.0, 1.0] for RAW-BYTES of FORMAT, or nil."
+  (let ((cmd (image-nightmode--resolve-convert-command)))
+    (when cmd
+      (let* ((in-spec (format "%s:-" (symbol-name format)))
+             (out-buf (generate-new-buffer " *image-nightmode-lum*"))
+             (coding-system-for-write 'binary))
+        (unwind-protect
+            (with-temp-buffer
+              (set-buffer-multibyte nil)
+              (insert raw-bytes)
+              (let ((exit-code
+                     (call-process-region
+                      (point-min) (point-max)
+                      cmd nil (list out-buf nil) nil
+                      in-spec "-colorspace" "Gray" "-format" "%[fx:mean]" "info:")))
+                (when (and (integerp exit-code) (zerop exit-code))
+                  (let ((txt (with-current-buffer out-buf
+                               (string-trim (buffer-string)))))
+                    (when (string-match-p "\\`[0-9]+\\(\\.[0-9]+\\)?\\'" txt)
+                      (string-to-number txt))))))
+          (when (buffer-live-p out-buf)
+            (kill-buffer out-buf)))))))
+
 ;;;###autoload
 (defun image-nightmode-transform-image (image &optional mode level)
   "Return a new image descriptor with filter MODE and LEVEL applied to IMAGE.
@@ -365,23 +408,34 @@ IMAGE unchanged."
                            type
                          'png))
              (effective-level (or level (image-nightmode--default-level target-mode)))
-             (args (image-nightmode--mode-args target-mode effective-level))
-             (raw-bytes (and args (image-nightmode--image-bytes base-image))))
+             (raw-bytes (image-nightmode--image-bytes base-image)))
         (if (not raw-bytes)
             image
           (let* ((cache-key (and image-nightmode-enable-cache
                                  (list (secure-hash 'sha256 raw-bytes)
-                                       target-mode effective-level out-type)))
-                 (converted (or (and cache-key
-                                     (gethash cache-key image-nightmode--cache))
-                                (let ((res (image-nightmode--convert-bytes
-                                            raw-bytes out-type args)))
-                                  (when (and res cache-key)
-                                    (when (>= (hash-table-count image-nightmode--cache)
-                                              image-nightmode-cache-max-entries)
-                                      (clrhash image-nightmode--cache))
-                                    (puthash cache-key res image-nightmode--cache))
-                                  res))))
+                                       target-mode effective-level out-type
+                                       (and (eq target-mode 'smart-dark)
+                                            image-nightmode-smart-dark-threshold))))
+                 (converted
+                  (or (and cache-key
+                           (gethash cache-key image-nightmode--cache))
+                      (let ((res
+                             (if (eq target-mode 'smart-dark)
+                                 (let ((lum (image-nightmode--mean-luminance raw-bytes out-type)))
+                                   (if (and lum (>= lum image-nightmode-smart-dark-threshold))
+                                       (image-nightmode--convert-bytes
+                                        raw-bytes out-type
+                                        (image-nightmode--mode-args 'nightvision effective-level))
+                                     raw-bytes))
+                               (let ((args (image-nightmode--mode-args target-mode effective-level)))
+                                 (and args
+                                      (image-nightmode--convert-bytes raw-bytes out-type args))))))
+                        (when (and res cache-key)
+                          (when (>= (hash-table-count image-nightmode--cache)
+                                    image-nightmode-cache-max-entries)
+                            (clrhash image-nightmode--cache))
+                          (puthash cache-key res image-nightmode--cache))
+                        res))))
             (if (not converted)
                 image
               (let ((preserved (image-nightmode--preserved-properties base-image)))
@@ -396,6 +450,11 @@ IMAGE unchanged."
 (defun image-nightmode-set-dark-image (image &optional level)
   "Return IMAGE darkened by LEVEL percent."
   (image-nightmode-transform-image image 'dark level))
+
+(defun image-nightmode-set-smart-dark-image (image &optional level)
+  "Darken IMAGE adaptively: invert bright images, keep dark images dark.
+LEVEL controls dimming percentage for darkened bright images."
+  (image-nightmode-transform-image image 'smart-dark level))
 
 (defun image-nightmode-set-sepia-image (image &optional level)
   "Return IMAGE converted to sepia tone at LEVEL percent."
@@ -440,21 +499,48 @@ Returns a plist (:image IMG :kind overlay|text :target OV-OR-BOUNDS), or nil."
                           (point-max))))
             (list :image disp :kind 'text :target (cons beg end))))))))
 
+(defun image-nightmode--apply-target (entry mode &optional level)
+  "Apply filter MODE with optional LEVEL to image display ENTRY."
+  (let* ((orig (plist-get entry :image))
+         (new-img (image-nightmode-transform-image orig mode level))
+         (kind (plist-get entry :kind))
+         (target (plist-get entry :target)))
+    (pcase kind
+      ('overlay
+       (overlay-put target 'display new-img))
+      ('text
+       (with-silent-modifications
+         (put-text-property (car target) (cdr target) 'display new-img))))))
+
 (defun image-nightmode--apply-at-point (mode &optional level)
   "Apply filter MODE with optional LEVEL to the image at point."
   (let ((found (image-nightmode--find-display-at-point)))
     (unless found
       (user-error "No image found at point"))
-    (let* ((orig (plist-get found :image))
-           (new-img (image-nightmode-transform-image orig mode level))
-           (kind (plist-get found :kind))
-           (target (plist-get found :target)))
-      (pcase kind
-        ('overlay
-         (overlay-put target 'display new-img))
-        ('text
-         (with-silent-modifications
-           (put-text-property (car target) (cdr target) 'display new-img)))))))
+    (image-nightmode--apply-target found mode level)))
+
+(defun image-nightmode--collect-buffer-images ()
+  "Collect all image display entries (overlays and text properties) in buffer."
+  (let ((entries nil)
+        (pos (point-min))
+        (end-pos (point-max)))
+    (dolist (ov (overlays-in pos end-pos))
+      (let ((disp (overlay-get ov 'display)))
+        (when (image-nightmode--image-p disp)
+          (push (list :image disp :kind 'overlay :target ov) entries))))
+    (while (< pos end-pos)
+      (let ((next (or (next-single-property-change pos 'display nil end-pos)
+                      end-pos))
+            (disp (get-text-property pos 'display)))
+        (when (image-nightmode--image-p disp)
+          (push (list :image disp :kind 'text :target (cons pos next)) entries))
+        (setq pos next)))
+    (nreverse entries)))
+
+(defun image-nightmode--effective-active-mode (&optional mode)
+  "Return MODE or `image-nightmode-image-color' (falling back to `dark')."
+  (let ((m (or mode image-nightmode-image-color)))
+    (if (eq m 'original) 'dark m)))
 
 ;;;###autoload
 (defun image-nightmode-dark-image (&optional level)
@@ -462,6 +548,13 @@ Returns a plist (:image IMG :kind overlay|text :target OV-OR-BOUNDS), or nil."
   (interactive "P")
   (image-nightmode--apply-at-point
    'dark (and level (prefix-numeric-value level))))
+
+;;;###autoload
+(defun image-nightmode-smart-dark-image (&optional level)
+  "Apply `smart-dark' filter to the image at point with optional LEVEL."
+  (interactive "P")
+  (image-nightmode--apply-at-point
+   'smart-dark (and level (prefix-numeric-value level))))
 
 ;;;###autoload
 (defun image-nightmode-sepia-image (&optional level)
@@ -512,8 +605,113 @@ Returns a plist (:image IMG :kind overlay|text :target OV-OR-BOUNDS), or nil."
   (image-nightmode--apply-at-point 'original))
 
 ;;;###autoload
+(defun image-nightmode-toggle-image (&optional mode level)
+  "Toggle night mode on the image at point.
+If the image is currently filtered, restore the original; otherwise apply
+MODE (defaulting to `image-nightmode-image-color') with optional LEVEL."
+  (interactive)
+  (let ((found (image-nightmode--find-display-at-point)))
+    (unless found
+      (user-error "No image found at point"))
+    (let* ((img (plist-get found :image))
+           (active (plist-get (cdr img) :image-nightmode)))
+      (if active
+          (image-nightmode--apply-target found 'original)
+        (image-nightmode--apply-target
+         found (image-nightmode--effective-active-mode mode) level)))))
+
+;;;###autoload
+(defun image-nightmode-apply-buffer-images (&optional mode level)
+  "Apply filter MODE to all images in the current buffer.
+MODE defaults to `image-nightmode-image-color'.  Optional LEVEL overrides
+intensity.  Returns the number of images updated."
+  (interactive)
+  (let* ((target-mode (or mode image-nightmode-image-color))
+         (entries (image-nightmode--collect-buffer-images))
+         (count 0))
+    (dolist (entry entries)
+      (image-nightmode--apply-target entry target-mode level)
+      (setq count (1+ count)))
+    (when (called-interactively-p 'interactive)
+      (message "image-nightmode: applied `%s' to %d image(s) in buffer"
+               target-mode count))
+    count))
+
+;;;###autoload
+(defun image-nightmode-restore-buffer-images ()
+  "Restore all images in the current buffer to their original state.
+Returns the number of images restored."
+  (interactive)
+  (image-nightmode-apply-buffer-images 'original))
+
+;;;###autoload
+(defun image-nightmode-toggle-buffer-images (&optional mode level)
+  "Toggle night mode on all images in the current buffer.
+If any image in the buffer is currently filtered, restore all images to
+original; otherwise apply MODE (default `image-nightmode-image-color')."
+  (interactive)
+  (let* ((entries (image-nightmode--collect-buffer-images))
+         (any-filtered
+          (cl-some (lambda (entry)
+                     (plist-get (cdr (plist-get entry :image)) :image-nightmode))
+                   entries))
+         (target-mode (if any-filtered
+                          'original
+                        (image-nightmode--effective-active-mode mode))))
+    (dolist (entry entries)
+      (image-nightmode--apply-target entry target-mode level))
+    (when (called-interactively-p 'interactive)
+      (message "image-nightmode: %s %d image(s) in buffer"
+               (if any-filtered "restored" (format "applied `%s' to" target-mode))
+               (length entries)))
+    (length entries)))
+
+;;;###autoload
+(defun image-nightmode-apply-all-buffers (&optional mode level)
+  "Apply filter MODE across all live buffers.
+MODE defaults to `image-nightmode-image-color'.  Optional LEVEL overrides
+intensity.  Returns the total number of images updated."
+  (interactive)
+  (let ((target-mode (or mode image-nightmode-image-color))
+        (total 0))
+    (dolist (buf (buffer-list))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (setq total (+ total (image-nightmode-apply-buffer-images target-mode level))))))
+    (when (called-interactively-p 'interactive)
+      (message "image-nightmode: applied `%s' to %d image(s) across all buffers"
+               target-mode total))
+    total))
+
+;;;###autoload
+(defun image-nightmode-toggle-all-buffers (&optional mode level)
+  "Toggle night mode on all images across all live buffers.
+If any image across live buffers is filtered, restore all; otherwise apply MODE."
+  (interactive)
+  (let ((any-filtered nil))
+    (dolist (buf (buffer-list))
+      (when (and (not any-filtered) (buffer-live-p buf))
+        (with-current-buffer buf
+          (when (cl-some (lambda (entry)
+                           (plist-get (cdr (plist-get entry :image)) :image-nightmode))
+                         (image-nightmode--collect-buffer-images))
+            (setq any-filtered t)))))
+    (let* ((target-mode (if any-filtered
+                            'original
+                          (image-nightmode--effective-active-mode mode)))
+           (total (image-nightmode-apply-all-buffers target-mode level)))
+      (when (called-interactively-p 'interactive)
+        (message "image-nightmode: %s %d image(s) across all buffers"
+                 (if any-filtered "restored" (format "applied `%s' to" target-mode))
+                 total))
+      total)))
+
+;;;###autoload
 (defun image-nightmode-select-mode (mode)
-  "Interactively select the active `image-nightmode-image-color' MODE."
+  "Interactively select the active `image-nightmode-image-color' MODE.
+When `image-nightmode-auto-refresh-on-select' is non-nil, immediately refreshes
+existing images in all buffers (if `image-nightmode-global-mode' is active) or
+the current buffer."
   (interactive
    (list (intern
           (completing-read
@@ -522,6 +720,10 @@ Returns a plist (:image IMG :kind overlay|text :target OV-OR-BOUNDS), or nil."
            (mapcar #'symbol-name image-nightmode--mode-choices)
            nil t))))
   (setq image-nightmode-image-color mode)
+  (when image-nightmode-auto-refresh-on-select
+    (if (and (boundp 'image-nightmode-global-mode) image-nightmode-global-mode)
+        (image-nightmode-apply-all-buffers mode)
+      (image-nightmode-apply-buffer-images mode)))
   (message "image-nightmode: filter set to `%s'" mode))
 
 ;; Automatic `create-image' gating and advice
@@ -577,7 +779,13 @@ Returns a plist (:image IMG :kind overlay|text :target OV-OR-BOUNDS), or nil."
 
 (defvar image-nightmode-mode-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c n t") #'image-nightmode-toggle-image)
+    (define-key map (kbd "C-c n T") #'image-nightmode-toggle-buffer-images)
+    (define-key map (kbd "C-c n A") #'image-nightmode-apply-buffer-images)
+    (define-key map (kbd "C-c n O") #'image-nightmode-restore-buffer-images)
+    (define-key map (kbd "C-c n G") #'image-nightmode-apply-all-buffers)
     (define-key map (kbd "C-c n d") #'image-nightmode-dark-image)
+    (define-key map (kbd "C-c n a") #'image-nightmode-smart-dark-image)
     (define-key map (kbd "C-c n s") #'image-nightmode-sepia-image)
     (define-key map (kbd "C-c n g") #'image-nightmode-gray-image)
     (define-key map (kbd "C-c n n") #'image-nightmode-nightvision-image)

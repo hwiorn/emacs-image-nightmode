@@ -313,5 +313,80 @@
         (when (file-exists-p tmp)
           (delete-file tmp))))))
 
+(ert-deftest image-nightmode-test-smart-dark-mode ()
+  "Smart dark mode darkens bright images while keeping dark images dark."
+  (image-nightmode-test--with-image-support
+    (let ((bright-tmp (make-temp-file "image-nm-bright-" nil ".png"))
+          (dark-tmp (make-temp-file "image-nm-dark-" nil ".png")))
+      (unwind-protect
+          (progn
+            (image-nightmode-test--make-png bright-tmp "rgb(240,240,240)")
+            (image-nightmode-test--make-png dark-tmp "rgb(25,25,25)")
+            (let* ((bright-img (create-image bright-tmp 'png))
+                   (bright-res (image-nightmode-transform-image bright-img 'smart-dark))
+                   (bright-rgb (image-nightmode-test--sample-rgb bright-res)))
+              (should (< (nth 0 bright-rgb) 60))
+              (should (eq (plist-get (cdr bright-res) :image-nightmode) 'smart-dark)))
+            (let* ((dark-img (create-image dark-tmp 'png))
+                   (dark-res (image-nightmode-transform-image dark-img 'smart-dark))
+                   (dark-rgb (image-nightmode-test--sample-rgb dark-res)))
+              (should (< (nth 0 dark-rgb) 40))
+              (should (eq (plist-get (cdr dark-res) :image-nightmode) 'smart-dark))))
+        (when (file-exists-p bright-tmp) (delete-file bright-tmp))
+        (when (file-exists-p dark-tmp) (delete-file dark-tmp))))))
+
+(ert-deftest image-nightmode-test-toggle-single-and-buffer-images ()
+  "Toggling single image, buffer images, and applying across all buffers works."
+  (image-nightmode-test--with-image-support
+    (let ((tmp (make-temp-file "image-nm-toggle-" nil ".png"))
+          (image-nightmode-image-color 'dark))
+      (unwind-protect
+          (progn
+            (image-nightmode-test--make-png tmp "white")
+            (with-temp-buffer
+              (let ((img1 (create-image tmp 'png))
+                    (img2 (create-image tmp 'png)))
+                (insert-image img1 "img1")
+                (insert " ")
+                (let ((beg (point)))
+                  (insert "[[file:img2.png]]")
+                  (let ((ov (make-overlay beg (point))))
+                    (overlay-put ov 'display img2)))
+                ;; Toggle single image at point: off -> on -> off
+                (goto-char (point-min))
+                (image-nightmode-toggle-image)
+                (should (eq (plist-get (cdr (get-text-property (point-min) 'display))
+                                       :image-nightmode)
+                            'dark))
+                (image-nightmode-toggle-image)
+                (should-not (plist-get (cdr (get-text-property (point-min) 'display))
+                                       :image-nightmode))
+                ;; Apply to all images in buffer
+                (should (= (image-nightmode-apply-buffer-images 'sepia) 2))
+                (should (eq (plist-get (cdr (get-text-property (point-min) 'display))
+                                       :image-nightmode)
+                            'sepia))
+                ;; Toggle buffer images: currently filtered -> restores all
+                (image-nightmode-toggle-buffer-images)
+                (should-not (plist-get (cdr (get-text-property (point-min) 'display))
+                                       :image-nightmode))
+                ;; Toggle buffer images again: currently unfiltered -> applies default filter
+                (image-nightmode-toggle-buffer-images)
+                (should (eq (plist-get (cdr (get-text-property (point-min) 'display))
+                                       :image-nightmode)
+                            'dark))
+                ;; Apply across all live buffers
+                (let ((image-nightmode-image-color 'nightvision))
+                  (should (>= (image-nightmode-apply-all-buffers) 2))
+                  (should (eq (plist-get (cdr (get-text-property (point-min) 'display))
+                                         :image-nightmode)
+                              'nightvision)))
+                ;; Toggle across all live buffers -> restores all
+                (image-nightmode-toggle-all-buffers)
+                (should-not (plist-get (cdr (get-text-property (point-min) 'display))
+                                       :image-nightmode)))))
+        (when (file-exists-p tmp)
+          (delete-file tmp))))))
+
 (provide 'image-nightmode-test)
 ;;; image-nightmode-test.el ends here
